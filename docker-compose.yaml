@@ -1,0 +1,70 @@
+
+services:
+  django:
+    build: ./backend
+    container_name: django_api
+    command: >
+      sh -c "python manage.py migrate &&
+             python manage.py runserver 0.0.0.0:8000"
+    volumes:
+      - ./backend:/app
+      - sqlite_data:/app/db
+    ports:
+      - "8000:8000"
+    depends_on:
+      - redis
+      - mosquitto
+    environment:
+      - DJANGO_SETTINGS_MODULE=core.settings
+      - DB_HOST=localhost
+      - DB_NAME=sensordb
+      - DB_USER_FILE=/run/secrets/db_user
+      - DB_PASSWORD_FILE=/run/secrets/db_password
+      - REDIS_HOST=redis
+      - MQTT_HOST=mosquitto
+    env_file:
+      - .env
+    secrets:
+      - db_user
+      - db_password
+
+  frontend:
+    build: ./frontend
+    container_name: frontend_vite
+    command: npm run dev -- --host 0.0.0.0 --port 5173
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules         # important - prevents overwriting node_modules
+    ports:
+      - "5173:5173"               # Vite default dev port
+    environment:
+      - VITE_API_URL=http://localhost:8000   # or http://django:8000 (recommended)
+    depends_on:
+      - django
+    env_file:
+      - .env
+    restart: unless-stopped
+
+  redis:
+    image: redis:latest
+    container_name: redis_cache
+    restart: always
+    ports:
+      - "6379:6379"
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: mqtt_broker
+    ports:
+      - "1883:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf
+
+secrets:
+  db_user:
+    file: ./secrets/db_user.txt
+  db_password:
+    file: ./secrets/db_password.txt
+
+volumes:
+  sqlite_data:
